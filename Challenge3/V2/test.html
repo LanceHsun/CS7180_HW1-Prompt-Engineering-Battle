@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PersistentLRUCache Test Suite</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Monaco', 'Courier New', monospace;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 2rem;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 2rem;
+            font-size: 2.5rem;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .test-output {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            font-size: 14px;
+            line-height: 1.6;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .test-line {
+            margin-bottom: 0.5rem;
+        }
+
+        .pass {
+            color: #4ade80;
+        }
+
+        .fail {
+            color: #f87171;
+        }
+
+        .info {
+            color: #60a5fa;
+        }
+
+        .section {
+            color: #fbbf24;
+            font-weight: bold;
+            margin-top: 1rem;
+        }
+
+        .summary {
+            margin-top: 2rem;
+            padding-top: 1rem;
+            border-top: 2px solid #4ade80;
+        }
+
+        .stats {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin-bottom: 2rem;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+
+        .stat-item {
+            text-align: center;
+            padding: 1rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 8px;
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+
+        .stat-label {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+
+        .loading {
+            text-align: center;
+            color: white;
+            font-size: 1.5rem;
+            padding: 2rem;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>🧪 PersistentLRUCache Test Suite</h1>
+
+        <div class="stats" id="stats" style="display: none;">
+            <div class="stat-grid">
+                <div class="stat-item">
+                    <div class="stat-value" id="passedCount">0</div>
+                    <div class="stat-label">Tests Passed</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="failedCount">0</div>
+                    <div class="stat-label">Tests Failed</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="successRate">0%</div>
+                    <div class="stat-label">Success Rate</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="test-output" id="output">
+            <div class="loading">Running tests...</div>
+        </div>
+    </div>
+
+    <script type="module">
+        // Inline PersistentLRUCache implementation
+        class PersistentLRUCache {
+            constructor(options) {
+                this.cache = new Map();
+                this.maxSize = options.maxSize;
+                this.defaultTTL = options.defaultTTL ?? 5 * 60 * 1000;
+                this.storageKey = options.storageKey ?? 'persistent-lru-cache';
+                this.enablePersistence = options.enablePersistence ?? true;
+
+                if (this.enablePersistence) {
+                    this.loadFromStorage();
+                }
+            }
+
+            set(key, value, ttl) {
+                const now = Date.now();
+                const timeToLive = ttl ?? this.defaultTTL;
+
+                if (this.cache.has(key)) {
+                    this.cache.delete(key);
+                }
+
+                if (this.cache.size >= this.maxSize) {
+                    this.evictLRU();
+                }
+
+                const entry = {
+                    value,
+                    expiry: now + timeToLive,
+                    lastAccessed: now
+                };
+
+                this.cache.set(key, entry);
+
+                if (this.enablePersistence) {
+                    this.saveToStorage();
+                }
+            }
+
+            get(key) {
+                const entry = this.cache.get(key);
+
+                if (!entry) {
+                    return undefined;
+                }
+
+                const now = Date.now();
+
+                if (now > entry.expiry) {
+                    this.cache.delete(key);
+                    if (this.enablePersistence) {
+                        this.saveToStorage();
+                    }
+                    return undefined;
+                }
+
+                entry.lastAccessed = now;
+                this.cache.delete(key);
+                this.cache.set(key, entry);
+
+                if (this.enablePersistence) {
+                    this.saveToStorage();
+                }
+
+                return entry.value;
+            }
+
+            has(key) {
+                const entry = this.cache.get(key);
+
+                if (!entry) {
+                    return false;
+                }
+
+                const now = Date.now();
+                if (now > entry.expiry) {
+                    this.cache.delete(key);
+                    if (this.enablePersistence) {
+                        this.saveToStorage();
+                    }
+                    return false;
+                }
+
+                return true;
+            }
+
+            delete(key) {
+                const result = this.cache.delete(key);
+
+                if (result && this.enablePersistence) {
+                    this.saveToStorage();
+                }
+
+                return result;
+            }
+
+            clear() {
+                this.cache.clear();
+
+                if (this.enablePersistence) {
+                    this.saveToStorage();
+                }
+            }
+
+            size() {
+                this.cleanupExpired();
+                return this.cache.size;
+            }
+
+            keys() {
+                this.cleanupExpired();
+                return Array.from(this.cache.keys());
+            }
+
+            values() {
+                this.cleanupExpired();
+                return Array.from(this.cache.values()).map(entry => entry.value);
+            }
+
+            entries() {
+                this.cleanupExpired();
+                return Array.from(this.cache.entries()).map(([key, entry]) => [key, entry.value]);
+            }
+
+            getStats() {
+                this.cleanupExpired();
+
+                let oldestAccess = null;
+                let newestAccess = null;
+
+                for (const entry of this.cache.values()) {
+                    if (oldestAccess === null || entry.lastAccessed < oldestAccess) {
+                        oldestAccess = entry.lastAccessed;
+                    }
+                    if (newestAccess === null || entry.lastAccessed > newestAccess) {
+                        newestAccess = entry.lastAccessed;
+                    }
+                }
+
+                return {
+                    size: this.cache.size,
+                    maxSize: this.maxSize,
+                    utilizationPercent: (this.cache.size / this.maxSize) * 100,
+                    oldestEntry: oldestAccess,
+                    newestEntry: newestAccess
+                };
+            }
+
+            evictLRU() {
+                this.cleanupExpired();
+
+                if (this.cache.size >= this.maxSize) {
+                    const firstKey = this.cache.keys().next().value;
+                    if (firstKey !== undefined) {
+                        this.cache.delete(firstKey);
+                    }
+                }
+            }
+
+            cleanupExpired() {
+                const now = Date.now();
+                const keysToDelete = [];
+
+                for (const [key, entry] of this.cache.entries()) {
+                    if (now > entry.expiry) {
+                        keysToDelete.push(key);
+                    }
+                }
+
+                for (const key of keysToDelete) {
+                    this.cache.delete(key);
+                }
+
+                if (keysToDelete.length > 0 && this.enablePersistence) {
+                    this.saveToStorage();
+                }
+            }
+
+            saveToStorage() {
+                try {
+                    const data = Array.from(this.cache.entries());
+                    localStorage.setItem(this.storageKey, JSON.stringify(data));
+                } catch (error) {
+                    console.error('Failed to save cache to localStorage:', error);
+                }
+            }
+
+            loadFromStorage() {
+                try {
+                    const stored = localStorage.getItem(this.storageKey);
+
+                    if (!stored) {
+                        return;
+                    }
+
+                    const data = JSON.parse(stored);
+                    const now = Date.now();
+
+                    for (const [key, entry] of data) {
+                        if (now <= entry.expiry) {
+                            this.cache.set(key, entry);
+                        }
+                    }
+
+                    if (this.cache.size < data.length) {
+                        this.saveToStorage();
+                    }
+                } catch (error) {
+                    console.error('Failed to load cache from localStorage:', error);
+                }
+            }
+        }
+
+        // Test utilities
+        let testsPassed = 0;
+        let testsFailed = 0;
+        const output = document.getElementById('output');
+
+        function log(message, className = 'test-line') {
+            const div = document.createElement('div');
+            div.className = className;
+            div.textContent = message;
+            output.appendChild(div);
+            output.scrollTop = output.scrollHeight;
+        }
+
+        function assert(condition, message) {
+            if (condition) {
+                log(`✅ PASS: ${message}`, 'test-line pass');
+                testsPassed++;
+            } else {
+                log(`❌ FAIL: ${message}`, 'test-line fail');
+                testsFailed++;
+            }
+            updateStats();
+        }
+
+        function assertEquals(actual, expected, message) {
+            const isEqual = JSON.stringify(actual) === JSON.stringify(expected);
+            assert(isEqual, `${message} (expected: ${expected}, got: ${actual})`);
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        function updateStats() {
+            document.getElementById('passedCount').textContent = testsPassed;
+            document.getElementById('failedCount').textContent = testsFailed;
+            const total = testsPassed + testsFailed;
+            const rate = total > 0 ? ((testsPassed / total) * 100).toFixed(1) : 0;
+            document.getElementById('successRate').textContent = rate + '%';
+            document.getElementById('stats').style.display = 'block';
+        }
+
+        // Clear output and localStorage
+        output.innerHTML = '';
+        localStorage.clear();
+
+        log('🧪 Starting PersistentLRUCache Tests', 'section');
+        log('='.repeat(60), 'info');
+
+        // Test 1
+        log('\n📝 Test 1: Basic set and get operations', 'section');
+        const cache1 = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        cache1.set('key1', 'value1');
+        cache1.set('key2', 'value2');
+        assertEquals(cache1.get('key1'), 'value1', 'Should retrieve first value');
+        assertEquals(cache1.get('key2'), 'value2', 'Should retrieve second value');
+        assertEquals(cache1.get('nonexistent'), undefined, 'Should return undefined for missing key');
+        assertEquals(cache1.size(), 2, 'Cache should have 2 items');
+
+        // Test 2
+        log('\n📝 Test 2: LRU eviction when at capacity', 'section');
+        const cache2 = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        cache2.set('a', 1);
+        cache2.set('b', 2);
+        cache2.set('c', 3);
+        assertEquals(cache2.size(), 3, 'Cache should have 3 items');
+        cache2.set('d', 4);
+        assertEquals(cache2.get('a'), undefined, 'Oldest item should be evicted');
+        assertEquals(cache2.get('b'), 2, 'Second item should still exist');
+        assertEquals(cache2.get('c'), 3, 'Third item should still exist');
+        assertEquals(cache2.get('d'), 4, 'New item should exist');
+
+        // Test 3
+        log('\n📝 Test 3: LRU with access pattern', 'section');
+        const cache3 = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        cache3.set('a', 1);
+        cache3.set('b', 2);
+        cache3.set('c', 3);
+        cache3.get('a'); // Make 'a' most recently used
+        cache3.set('d', 4); // Should evict 'b'
+        assertEquals(cache3.get('a'), 1, 'Recently accessed item should still exist');
+        assertEquals(cache3.get('b'), undefined, 'Least recently used item should be evicted');
+        assertEquals(cache3.get('c'), 3, 'Other items should still exist');
+
+        // Test 4 - Async TTL test
+        log('\n📝 Test 4: TTL expiration', 'section');
+        async function testTTL() {
+            const cache4 = new PersistentLRUCache({ maxSize: 5, defaultTTL: 100, enablePersistence: false });
+            cache4.set('short', 'expires soon', 100);
+            cache4.set('long', 'expires later', 5000);
+            assertEquals(cache4.get('short'), 'expires soon', 'Item should exist immediately');
+            assertEquals(cache4.get('long'), 'expires later', 'Item should exist immediately');
+
+            await sleep(150);
+
+            assertEquals(cache4.get('short'), undefined, 'Item should expire after TTL');
+            assertEquals(cache4.get('long'), 'expires later', 'Item with longer TTL should still exist');
+        }
+
+        // Test 5
+        log('\n📝 Test 5: has() method', 'section');
+        const cache5 = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        cache5.set('exists', 'value');
+        assert(cache5.has('exists'), 'Should return true for existing key');
+        assert(!cache5.has('missing'), 'Should return false for missing key');
+
+        // Test 6
+        log('\n📝 Test 6: delete() method', 'section');
+        const cache6 = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        cache6.set('key1', 'value1');
+        cache6.set('key2', 'value2');
+        assert(cache6.delete('key1'), 'Should return true when deleting existing key');
+        assert(!cache6.delete('key1'), 'Should return false when deleting non-existent key');
+        assertEquals(cache6.size(), 1, 'Size should decrease after deletion');
+
+        // Test 7
+        log('\n📝 Test 7: clear() method', 'section');
+        const cache7 = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        cache7.set('key1', 'value1');
+        cache7.set('key2', 'value2');
+        cache7.clear();
+        assertEquals(cache7.size(), 0, 'Cache should be empty after clear');
+
+        // Test 8
+        log('\n📝 Test 8: keys(), values(), entries()', 'section');
+        const cache8 = new PersistentLRUCache({ maxSize: 5, enablePersistence: false });
+        cache8.set('a', 1);
+        cache8.set('b', 2);
+        cache8.set('c', 3);
+        const keys = cache8.keys();
+        assert(keys.includes('a') && keys.includes('b') && keys.includes('c'), 'Should return all keys');
+        const values = cache8.values();
+        assert(values.includes(1) && values.includes(2) && values.includes(3), 'Should return all values');
+        assertEquals(cache8.entries().length, 3, 'Should return all entries');
+
+        // Test 9
+        log('\n📝 Test 9: localStorage persistence', 'section');
+        localStorage.clear();
+        const cache9a = new PersistentLRUCache({
+            maxSize: 5,
+            defaultTTL: 10000,
+            storageKey: 'test-cache',
+            enablePersistence: true
+        });
+        cache9a.set('persistent1', 'value1');
+        cache9a.set('persistent2', 'value2');
+
+        const cache9b = new PersistentLRUCache({
+            maxSize: 5,
+            defaultTTL: 10000,
+            storageKey: 'test-cache',
+            enablePersistence: true
+        });
+        assertEquals(cache9b.get('persistent1'), 'value1', 'Should load persisted data');
+        assertEquals(cache9b.get('persistent2'), 'value2', 'Should load persisted data');
+
+        // Test 10
+        log('\n📝 Test 10: Type safety with complex objects', 'section');
+        const userCache = new PersistentLRUCache({ maxSize: 3, enablePersistence: false });
+        userCache.set('user1', { id: 1, name: 'Alice', email: 'alice@example.com' });
+        const user = userCache.get('user1');
+        assertEquals(user?.name, 'Alice', 'Should work with complex objects');
+        assertEquals(user?.email, 'alice@example.com', 'Should preserve all object properties');
+
+        // Test 11
+        log('\n📝 Test 11: getStats()', 'section');
+        const cache11 = new PersistentLRUCache({ maxSize: 10, enablePersistence: false });
+        cache11.set('a', 1);
+        cache11.set('b', 2);
+        const stats = cache11.getStats();
+        assertEquals(stats.size, 2, 'Stats should show correct size');
+        assertEquals(stats.maxSize, 10, 'Stats should show correct max size');
+        assertEquals(stats.utilizationPercent, 20, 'Stats should show correct utilization');
+
+        // Run async tests
+        async function runAsyncTests() {
+            await testTTL();
+
+            log('\n' + '='.repeat(60), 'info');
+            log('📊 Test Results Summary', 'section');
+            log('='.repeat(60), 'info');
+            log(`✅ Tests Passed: ${testsPassed}`, 'pass');
+            log(`❌ Tests Failed: ${testsFailed}`, testsFailed > 0 ? 'fail' : 'info');
+            log(`📈 Success Rate: ${((testsPassed / (testsPassed + testsFailed)) * 100).toFixed(1)}%`, 'info');
+            log('='.repeat(60), 'info');
+
+            if (testsFailed === 0) {
+                log('\n🎉 All tests passed! PersistentLRUCache is working correctly.', 'pass');
+            } else {
+                log('\n⚠️  Some tests failed. Please review the failures above.', 'fail');
+            }
+        }
+
+        runAsyncTests();
+    </script>
+</body>
+
+</html>

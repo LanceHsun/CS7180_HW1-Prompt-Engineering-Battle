@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DataTable Test</title>
+    <link rel="stylesheet" href="DataTable.css">
+</head>
+<body>
+    <div id="root"></div>
+    
+    <!-- React, ReactDOM, and Babel for in-browser JSX transformation -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- DataTable Component -->
+    <script type="text/babel">
+        const { useState, useMemo } = React;
+
+        // DataTable Component (converted from TypeScript)
+        function DataTable({ data, columns, pageSize = 10, searchPlaceholder = 'Search...' }) {
+            const [currentPage, setCurrentPage] = useState(1);
+            const [sortConfig, setSortConfig] = useState({ key: null, direction: null });
+            const [filterText, setFilterText] = useState('');
+
+            // Filter data
+            const filteredData = useMemo(() => {
+                if (!filterText) return data;
+                return data.filter((row) =>
+                    Object.values(row).some((value) =>
+                        String(value).toLowerCase().includes(filterText.toLowerCase())
+                    )
+                );
+            }, [data, filterText]);
+
+            // Sort data
+            const sortedData = useMemo(() => {
+                if (!sortConfig.key || !sortConfig.direction) return filteredData;
+                
+                const sorted = [...filteredData].sort((a, b) => {
+                    const aValue = a[sortConfig.key];
+                    const bValue = b[sortConfig.key];
+                    
+                    if (aValue === bValue) return 0;
+                    
+                    let comparison = 0;
+                    if (aValue > bValue) {
+                        comparison = 1;
+                    } else if (aValue < bValue) {
+                        comparison = -1;
+                    }
+                    
+                    return sortConfig.direction === 'asc' ? comparison : -comparison;
+                });
+                
+                return sorted;
+            }, [filteredData, sortConfig]);
+
+            // Paginate data
+            const paginatedData = useMemo(() => {
+                const startIndex = (currentPage - 1) * pageSize;
+                const endIndex = startIndex + pageSize;
+                return sortedData.slice(startIndex, endIndex);
+            }, [sortedData, currentPage, pageSize]);
+
+            const totalPages = Math.ceil(sortedData.length / pageSize);
+
+            const handleSort = (key) => {
+                const column = columns.find((col) => col.key === key);
+                if (column?.sortable === false) return;
+
+                let direction = 'asc';
+                if (sortConfig.key === key) {
+                    if (sortConfig.direction === 'asc') {
+                        direction = 'desc';
+                    } else if (sortConfig.direction === 'desc') {
+                        direction = null;
+                    }
+                }
+
+                setSortConfig({ key: direction ? key : null, direction });
+                setCurrentPage(1);
+            };
+
+            const handleFilterChange = (e) => {
+                setFilterText(e.target.value);
+                setCurrentPage(1);
+            };
+
+            const handlePageChange = (page) => {
+                if (page >= 1 && page <= totalPages) {
+                    setCurrentPage(page);
+                }
+            };
+
+            const getSortIndicator = (key) => {
+                if (sortConfig.key !== key) return ' ↕';
+                if (sortConfig.direction === 'asc') return ' ↑';
+                if (sortConfig.direction === 'desc') return ' ↓';
+                return ' ↕';
+            };
+
+            return (
+                <div className="data-table-container">
+                    <div className="data-table-filter">
+                        <input
+                            type="text"
+                            placeholder={searchPlaceholder}
+                            value={filterText}
+                            onChange={handleFilterChange}
+                            className="filter-input"
+                        />
+                    </div>
+
+                    <table className="data-table">
+                        <thead>
+                            <tr>
+                                {columns.map((column) => (
+                                    <th
+                                        key={column.key}
+                                        onClick={() => handleSort(column.key)}
+                                        className={column.sortable !== false ? 'sortable' : ''}
+                                    >
+                                        {column.header}
+                                        {column.sortable !== false && getSortIndicator(column.key)}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {paginatedData.length > 0 ? (
+                                paginatedData.map((row, rowIndex) => (
+                                    <tr key={rowIndex}>
+                                        {columns.map((column) => (
+                                            <td key={column.key}>
+                                                {column.render
+                                                    ? column.render(row[column.key], row)
+                                                    : String(row[column.key])}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))
+                            ) : (
+                                <tr>
+                                    <td colSpan={columns.length} className="no-data">
+                                        No data found
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+
+                    <div className="data-table-pagination">
+                        <div className="pagination-info">
+                            Showing {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}{' '}
+                            to {Math.min(currentPage * pageSize, sortedData.length)} of{' '}
+                            {sortedData.length} entries
+                        </div>
+                        <div className="pagination-controls">
+                            <button
+                                onClick={() => handlePageChange(1)}
+                                disabled={currentPage === 1}
+                                className="pagination-button"
+                            >
+                                ««
+                            </button>
+                            <button
+                                onClick={() => handlePageChange(currentPage - 1)}
+                                disabled={currentPage === 1}
+                                className="pagination-button"
+                            >
+                                ‹
+                            </button>
+                            <span className="pagination-current">
+                                Page {currentPage} of {totalPages || 1}
+                            </span>
+                            <button
+                                onClick={() => handlePageChange(currentPage + 1)}
+                                disabled={currentPage === totalPages || totalPages === 0}
+                                className="pagination-button"
+                            >
+                                ›
+                            </button>
+                            <button
+                                onClick={() => handlePageChange(totalPages)}
+                                disabled={currentPage === totalPages || totalPages === 0}
+                                className="pagination-button"
+                            >
+                                »»
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // Sample data
+        const sampleUsers = [
+            { id: 1, name: 'Alice Johnson', email: 'alice@example.com', role: 'Admin', status: 'active', joinDate: '2023-01-15' },
+            { id: 2, name: 'Bob Smith', email: 'bob@example.com', role: 'User', status: 'active', joinDate: '2023-02-20' },
+            { id: 3, name: 'Charlie Brown', email: 'charlie@example.com', role: 'Editor', status: 'inactive', joinDate: '2023-03-10' },
+            { id: 4, name: 'Diana Prince', email: 'diana@example.com', role: 'Admin', status: 'active', joinDate: '2023-04-05' },
+            { id: 5, name: 'Ethan Hunt', email: 'ethan@example.com', role: 'User', status: 'active', joinDate: '2023-05-12' },
+            { id: 6, name: 'Fiona Green', email: 'fiona@example.com', role: 'Editor', status: 'inactive', joinDate: '2023-06-18' },
+            { id: 7, name: 'George Wilson', email: 'george@example.com', role: 'User', status: 'active', joinDate: '2023-07-22' },
+            { id: 8, name: 'Hannah Lee', email: 'hannah@example.com', role: 'Admin', status: 'active', joinDate: '2023-08-30' },
+            { id: 9, name: 'Ian Malcolm', email: 'ian@example.com', role: 'User', status: 'inactive', joinDate: '2023-09-14' },
+            { id: 10, name: 'Julia Roberts', email: 'julia@example.com', role: 'Editor', status: 'active', joinDate: '2023-10-08' },
+            { id: 11, name: 'Kevin Hart', email: 'kevin@example.com', role: 'User', status: 'active', joinDate: '2023-11-25' },
+            { id: 12, name: 'Laura Palmer', email: 'laura@example.com', role: 'Admin', status: 'inactive', joinDate: '2023-12-03' },
+        ];
+
+        // Column definitions
+        const columns = [
+            { key: 'id', header: 'ID', sortable: true },
+            { key: 'name', header: 'Name', sortable: true },
+            { key: 'email', header: 'Email', sortable: true },
+            { key: 'role', header: 'Role', sortable: true },
+            {
+                key: 'status',
+                header: 'Status',
+                sortable: true,
+                render: (value) => (
+                    <span
+                        style={{
+                            padding: '0.25rem 0.5rem',
+                            borderRadius: '0.25rem',
+                            fontSize: '0.75rem',
+                            fontWeight: '600',
+                            backgroundColor: value === 'active' ? '#d1fae5' : '#fee2e2',
+                            color: value === 'active' ? '#065f46' : '#991b1b',
+                        }}
+                    >
+                        {value.toUpperCase()}
+                    </span>
+                ),
+            },
+            { key: 'joinDate', header: 'Join Date', sortable: true },
+        ];
+
+        // App component
+        function App() {
+            return (
+                <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
+                    <h1 style={{ marginBottom: '1.5rem', fontSize: '1.875rem', fontWeight: '700' }}>
+                        User Management - DataTable Test
+                    </h1>
+                    <DataTable
+                        data={sampleUsers}
+                        columns={columns}
+                        pageSize={5}
+                        searchPlaceholder="Search users..."
+                    />
+                </div>
+            );
+        }
+
+        // Render the app
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
